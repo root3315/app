@@ -1,52 +1,139 @@
-import { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import axios from "axios";
+import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
+
+// Import pages
+import AuthPage from "./pages/AuthPage";
+import HomePage from "./pages/HomePage";
+import TopicsPage from "./pages/TopicsPage";
+import TestsListPage from "./pages/TestsListPage";
+import TestTakingPage from "./pages/TestTakingPage";
+import TestResultPage from "./pages/TestResultPage";
+import AdminPanel from "./pages/AdminPanel";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const Home = () => {
-  const helloWorldApi = async () => {
+// Telegram WebApp initialization
+const tg = window.Telegram?.WebApp;
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [telegramUser, setTelegramUser] = useState(null);
+
+  useEffect(() => {
+    // Initialize Telegram WebApp
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      
+      const initData = tg.initDataUnsafe;
+      if (initData?.user) {
+        setTelegramUser(initData.user);
+        checkUser(initData.user.id.toString());
+      } else {
+        // For testing without Telegram
+        setLoading(false);
+      }
+    } else {
+      setLoading(false);
+    }
+  }, []);
+
+  const checkUser = async (telegramId) => {
     try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
+      const response = await axios.post(`${API}/auth/check`, null, {
+        params: { telegram_id: telegramId }
+      });
+      
+      if (response.data.exists) {
+        setUser(response.data.user);
+      }
+      setLoading(false);
+    } catch (error) {
+      console.error("Error checking user:", error);
+      toast.error("Ошибка проверки пользователя");
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
+  const handleRegistration = (newUser) => {
+    setUser(newUser);
+  };
 
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+  if (loading) {
+    return (
+      <div className="loading-screen" data-testid="loading-screen">
+        <div className="loader"></div>
+        <p>Загрузка...</p>
+      </div>
+    );
+  }
 
-function App() {
   return (
     <div className="App">
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
+          <Route
+            path="/"
+            element={
+              user ? (
+                <Navigate to="/home" replace />
+              ) : (
+                <AuthPage
+                  telegramUser={telegramUser}
+                  onRegister={handleRegistration}
+                />
+              )
+            }
+          />
+          <Route
+            path="/home"
+            element={
+              user ? <HomePage user={user} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/topics/:subjectId"
+            element={
+              user ? <TopicsPage user={user} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/tests/:subjectId/:topicId/:subtopicId"
+            element={
+              user ? <TestsListPage user={user} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/test/:testPath"
+            element={
+              user ? <TestTakingPage user={user} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/result/:testPath"
+            element={
+              user ? <TestResultPage user={user} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              user && user.is_admin ? (
+                <AdminPanel user={user} />
+              ) : (
+                <Navigate to="/home" replace />
+              )
+            }
+          />
         </Routes>
       </BrowserRouter>
+      <Toaster position="top-center" richColors />
     </div>
   );
 }
