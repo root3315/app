@@ -83,11 +83,13 @@ DB_NAME="test_database"
 CORS_ORIGINS="*"
 TELEGRAM_BOT_TOKEN="YOUR_BOT_TOKEN"
 ADMIN_TELEGRAM_ID="YOUR_ADMIN_TELEGRAM_ID"
+JWT_SECRET_KEY="your-super-secret-jwt-key-change-in-production"
 ```
 
 **Текущие настройки:**
 - Bot Token: `8556341345:AAEq9pOLdgL4-qnNBt5Z3eTEV2mF6fmN_Kw`
 - Admin ID: `5707638365`
+- JWT Secret: `your-super-secret-jwt-key-change-in-production` (⚠️ измените в production!)
 
 ### Frontend (.env)
 ```env
@@ -130,10 +132,11 @@ REACT_APP_BACKEND_URL=https://your-domain.com
 
 ## 🔐 Безопасность
 
-- Проверка админа по Telegram ID
-- Валидация данных на backend через Pydantic
-- CORS настройки
-- Защита админских эндпоинтов
+- **JWT аутентификация** - токены с истечением срока действия для админских endpoints
+- **Middleware для проверки админа** - автоматическая валидация токенов через `get_current_admin_user`
+- **Валидация входных данных** - Pydantic модели с проверкой форматов (телефон, цвета, названия)
+- **CORS настройки** - конфигурируемые origins
+- **Защита админских endpoints** - все админские routes требуют валидный JWT токен
 
 ## 📱 Telegram Mini App
 
@@ -169,29 +172,86 @@ tail -f /var/log/supervisor/frontend.err.log
 yarn install
 ```
 
+## 🔐 JWT Аутентификация
+
+### Получение токена:
+```bash
+POST /api/auth/login?telegram_id=5707638365
+```
+
+Ответ:
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer"
+}
+```
+
+### Использование токена для админских endpoints:
+```bash
+GET /api/admin/users
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+### Параметры JWT:
+- **Алгоритм**: HS256
+- **Время жизни токена**: 60 минут
+- **Секретный ключ**: JWT_SECRET_KEY из .env
+
+### Примеры запросов:
+
+**Получить всех пользователей:**
+```bash
+curl -X GET "http://localhost:8001/api/admin/users" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Получить результаты с фильтрами:**
+```bash
+curl -X GET "http://localhost:8001/api/admin/results?min_score=80&limit=100" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Обновить настройки:**
+```bash
+curl -X PUT "http://localhost:8001/api/settings" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"site_name": "New Name", "primary_color": "#ff0000"}'
+```
+
+**Обновить структуру тестов:**
+```bash
+curl -X PUT "http://localhost:8001/api/admin/tests" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"subjects": {...}}'
+```
+
 ## 📊 API Endpoints
 
 ### Аутентификация
 - `POST /api/auth/check` - проверка пользователя
 - `POST /api/auth/register` - регистрация
+- `POST /api/auth/login` - получение JWT токена (требует telegram_id)
 
 ### Тесты
 - `GET /api/tests/structure` - структура всех тестов
 - `GET /api/tests/subjects` - список предметов
 
 ### Результаты
-- `POST /api/results` - сохранение результата
+- `POST /api/results` - сохранение результата (валидация: score, answers, time_spent)
 - `GET /api/results/user/{user_id}` - результаты пользователя
 - `GET /api/results/test/{test_path}` - результат конкретного теста
 
-### Админ панель
+### Админ панель (требует JWT токен в Authorization header)
 - `GET /api/admin/users` - все пользователи
-- `GET /api/admin/results` - все результаты
-- `PUT /api/admin/tests` - обновление структуры тестов
+- `GET /api/admin/results` - все результаты (фильтры: user_id, test_path, min_score, limit)
+- `PUT /api/admin/tests` - обновление структуры тестов (валидация структуры)
 
 ### Настройки
 - `GET /api/settings` - получить настройки
-- `PUT /api/settings` - обновить настройки
+- `PUT /api/settings` - обновить настройки (требует JWT токен, валидация цветов и названия)
 
 ## 🎓 Использование
 
